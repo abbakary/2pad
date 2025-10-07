@@ -2629,6 +2629,28 @@ def complete_order(request: HttpRequest, pk: int):
             return 'job_card'
         return 'other'
 
+    # Security: ensure staff and customer signatures are not identical
+    try:
+        staff_sig_bytes_for_hash = signature_bytes
+        if staff_sig_bytes_for_hash is None and sig:
+            try:
+                sig.seek(0)
+                staff_sig_bytes_for_hash = sig.read()
+            except Exception:
+                staff_sig_bytes_for_hash = None
+            finally:
+                try:
+                    sig.seek(0)
+                except Exception:
+                    pass
+        if staff_sig_bytes_for_hash:
+            if hashlib.sha256(staff_sig_bytes_for_hash).hexdigest() == hashlib.sha256(customer_signature_bytes).hexdigest():
+                messages.error(request, 'Customer and staff signatures must be different individuals.')
+                return redirect('tracker:order_detail', pk=o.id)
+    except Exception:
+        # If hashing fails, continue but embedding will still proceed
+        pass
+
     # Validate completion attachment if present and embed signature when appropriate
     signed_attachment = None
     if att:
