@@ -2715,7 +2715,8 @@ def complete_order(request: HttpRequest, pk: int):
                 except Exception:
                     pass
                 img_bytes = att.read()
-                signed_img_bytes = embed_signature_in_image(img_bytes, signature_bytes)
+                placement = _placement_for(att.name or '', requested_doc_type)
+                signed_img_bytes = embed_two_signatures_in_image(img_bytes, customer_signature_bytes, signature_bytes, placement=placement)
                 signed_name = build_signed_name(att.name)
                 signed_attachment = ContentFile(signed_img_bytes, name=signed_name)
             except SignatureEmbedError as exc:
