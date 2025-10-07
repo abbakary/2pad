@@ -11,7 +11,7 @@
     <div class="col-12">
       <div class="card shadow-sm border-0">
         <div class="card-body">
-          <div class="d-flex justify-content-between align-items-center">
+          <div class="d-flex justify-content-between align-items-start">
             <div>
               <h4 class="mb-1"><i class="fa fa-file-text me-2 text-primary"></i>Order {{ order.order_number }}</h4>
               <nav aria-label="breadcrumb">
@@ -24,32 +24,35 @@
               <div class="alert alert-success d-inline-flex align-items-center mt-3 mb-0" role="alert">
                 <i class="fa fa-check-circle me-2"></i>
                 <div>
-                  Order completed{% if order.signed_by %} and signed by <strong>{{ order.signed_by.get_full_name|default:order.signed_by.username }}</strong>{% endif %}{% if order.completion_date %} on <strong>{{ order.completion_date|date_medium }}</strong>{% endif %}.
+                  Order completed{% if order.signed_by %} and signed by <strong>{{ order.signed_by.get_full_name|default:order.signed_by.username }}</strong>{% endif %}{% if order.signed_at %} on <strong>{{ order.signed_at|date_medium }}</strong>{% elif order.completion_date %} on <strong>{{ order.completion_date|date_medium }}</strong>{% endif %}.
                 </div>
               </div>
               {% endif %}
             </div>
-            <!-- Unified Action Buttons -->
-            <div class="d-flex gap-2">
-              <a href="{% url 'tracker:orders_list' %}" class="btn btn-outline-primary">
-                <i class="fa fa-arrow-left me-1"></i>Back
+            <!-- Icon-only Action Buttons -->
+            <div class="d-flex gap-2 align-items-center">
+              <a href="{% url 'tracker:orders_list' %}" class="btn btn-outline-secondary btn-sm rounded-circle" title="Back to Orders" aria-label="Back to Orders">
+                <i class="fa fa-arrow-left"></i>
               </a>
-              <a href="{% url 'tracker:order_edit' pk=order.id %}" class="btn btn-outline-success">
-                <i class="fa fa-edit me-1"></i>Edit
+              <a href="{% url 'tracker:order_edit' pk=order.id %}" class="btn btn-outline-success btn-sm rounded-circle" title="Edit Order" aria-label="Edit Order">
+                <i class="fa fa-edit"></i>
               </a>
               {% if order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
-              <button type="button" class="btn btn-success" data-bs-toggle="modal" data-bs-target="#completeModal">
-                <i class="fa fa-pen me-1"></i>Capture Signature
+              <button type="button" class="btn btn-outline-primary btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#customerSignModal" title="Customer Signature" aria-label="Customer Signature">
+                <i class="fa fa-user-pen"></i>
               </button>
-              <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#cancelModal">
-                <i class="fa fa-times me-1"></i>Cancel
+              <button type="button" class="btn btn-success btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#completeModal" title="Capture Signature" aria-label="Capture Signature">
+                <i class="fa fa-pen"></i>
+              </button>
+              <button type="button" class="btn btn-outline-danger btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#cancelModal" title="Cancel Order" aria-label="Cancel Order">
+                <i class="fa fa-times"></i>
               </button>
               {% endif %}
               <form method="post" action="{% url 'tracker:order_delete' pk=order.id %}" style="display:inline-block;" onsubmit="return confirm('Delete this order?');">
                 {% csrf_token %}
                 <input type="hidden" name="next" value="{% url 'tracker:orders_list' %}">
-                <button type="submit" class="btn btn-outline-danger">
-                  <i class="fa fa-trash me-1"></i>Delete
+                <button type="submit" class="btn btn-outline-danger btn-sm rounded-circle" title="Delete Order" aria-label="Delete Order">
+                  <i class="fa fa-trash"></i>
                 </button>
               </form>
             </div>
@@ -505,17 +508,20 @@
         </div>
       </div>
 
-      <!-- Enhanced Attachments & Signatures Section -->
+      <!-- Enhanced Attachments & Signatures Section (Full-width, icon-only actions) -->
       <div class="card shadow-sm mb-4 attachments-card">
         <div class="card-header bg-light d-flex justify-content-between align-items-center">
           <h6 class="mb-0"><i class="fa fa-paperclip me-2"></i>Documents & Signatures</h6>
           {% if order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
-          <div class="document-actions">
-            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#attachmentModal">
-              <i class="fa fa-plus me-1"></i>Add Files
+          <div class="document-actions d-flex gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#attachmentModal" title="Add files" aria-label="Add files">
+              <i class="fa fa-plus"></i>
             </button>
-            <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#completeModal">
-              <i class="fa fa-pen me-1"></i>Capture Signature
+            <button type="button" class="btn btn-outline-primary btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#customerSignModal" title="Customer signature" aria-label="Customer signature">
+              <i class="fa fa-user-pen"></i>
+            </button>
+            <button type="button" class="btn btn-success btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#completeModal" title="Capture signature" aria-label="Capture signature">
+              <i class="fa fa-pen"></i>
             </button>
           </div>
           {% endif %}
@@ -532,95 +538,84 @@
           </div>
           {% endif %}
 
-          <!-- Document Categories -->
+          <!-- Document Categories (stacked full width) -->
           <div class="document-categories mb-4">
             <div class="row g-3">
-              <!-- Supporting Documents -->
-              <div class="col-md-4">
-                <div class="document-category-card">
-                  <div class="category-header">
-                    <i class="fa fa-files-o text-primary"></i>
-                    <span class="category-title">Supporting Documents</span>
-                    <span class="document-count">{{ order.attachments.all|length }}</span>
+              <!-- Supporting Documents (full width) -->
+              <div class="col-12">
+                <div class="document-category-card p-3 d-flex justify-content-between align-items-start">
+                  <div>
+                    <div class="category-header d-flex align-items-center mb-2">
+                      <i class="fa fa-files-o text-primary me-2"></i>
+                      <div>
+                        <div class="category-title fw-semibold">Supporting Documents</div>
+                        <div class="category-description text-muted small">Upload receipts, photos, or additional files</div>
+                      </div>
+                    </div>
+                    <div class="text-muted small">{{ order.attachments.all|length }} files</div>
                   </div>
-                  <div class="category-description">
-                    Upload receipts, photos, or additional files
+                  <div class="ms-3 d-flex flex-column align-items-end gap-2">
+                    {% if order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#attachmentModal" title="Upload files" aria-label="Upload files">
+                      <i class="fa fa-upload"></i>
+                    </button>
+                    {% endif %}
                   </div>
-                  {% if order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
-                  <button type="button" class="btn btn-sm btn-outline-primary w-100 mt-2" data-bs-toggle="modal" data-bs-target="#attachmentModal">
-                    <i class="fa fa-upload me-1"></i>Upload Files
-                  </button>
-                  {% endif %}
                 </div>
               </div>
 
-              <!-- Completion Document -->
-              <div class="col-md-4">
-                <div class="document-category-card {% if not order.completion_attachment %}category-pending{% endif %}">
-                  <div class="category-header">
-                    <i class="fa fa-file-text-o text-info"></i>
-                    <span class="category-title">Completion Document</span>
-                    <span class="document-status">
-                      {% if order.completion_attachment %}
-                        <i class="fa fa-check text-success"></i>
-                      {% else %}
-                        <i class="fa fa-clock text-warning"></i>
-                      {% endif %}
-                    </span>
+              <!-- Completion Document (full width) -->
+              <div class="col-12">
+                <div class="document-category-card p-3 d-flex justify-content-between align-items-start {% if not order.completion_attachment %}category-pending{% endif %}">
+                  <div>
+                    <div class="category-header d-flex align-items-center mb-2">
+                      <i class="fa fa-file-text-o text-info me-2"></i>
+                      <div>
+                        <div class="category-title fw-semibold">Completion Document</div>
+                        <div class="category-description text-muted small">Final document for customer signature</div>
+                      </div>
+                    </div>
+                    <div class="text-muted small">
+                      {% if order.completion_attachment %}Uploaded: {{ order.completion_attachment.name|truncatechars:40 }}{% else %}No completion document{% endif %}
+                    </div>
                   </div>
-                  <div class="category-description">
-                    Final document for customer signature
+                  <div class="ms-3 d-flex flex-column align-items-end gap-2">
+                    {% if order.completion_attachment %}
+                      <a href="{{ order.completion_attachment.url }}" target="_blank" class="btn btn-outline-primary btn-sm rounded-circle" title="View document" aria-label="View document"><i class="fa fa-eye"></i></a>
+                      <a href="{{ order.completion_attachment.url }}" download class="btn btn-outline-secondary btn-sm rounded-circle" title="Download document" aria-label="Download document"><i class="fa fa-download"></i></a>
+                    {% elif order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
+                      <button type="button" class="btn btn-outline-info btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#completeModal" title="Add document" aria-label="Add document"><i class="fa fa-plus"></i></button>
+                    {% endif %}
                   </div>
-                  {% if order.completion_attachment %}
-                  <div class="document-actions-stacked mt-2">
-                    <a href="{{ order.completion_attachment.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                      <i class="fa fa-eye me-1"></i>View
-                    </a>
-                    <a href="{{ order.completion_attachment.url }}" download class="btn btn-sm btn-outline-secondary">
-                      <i class="fa fa-download me-1"></i>Download
-                    </a>
-                  </div>
-                  {% elif order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
-                  <button type="button" class="btn btn-sm btn-outline-info w-100 mt-2" data-bs-toggle="modal" data-bs-target="#completeModal">
-                    <i class="fa fa-plus me-1"></i>Add Document
-                  </button>
-                  {% endif %}
                 </div>
               </div>
 
-              <!-- Digital Signature -->
-              <div class="col-md-4">
-                <div class="document-category-card {% if not order.signature_file %}category-pending{% endif %}">
-                  <div class="category-header">
-                    <i class="fa fa-signature text-success"></i>
-                    <span class="category-title">Digital Signature</span>
-                    <span class="document-status">
-                      {% if order.signature_file %}
-                        <i class="fa fa-check text-success"></i>
-                      {% else %}
-                        <i class="fa fa-clock text-warning"></i>
-                      {% endif %}
-                    </span>
+              <!-- Digital Signature (full width) -->
+              <div class="col-12">
+                <div class="document-category-card p-3 d-flex justify-content-between align-items-start {% if not order.signature_file %}category-pending{% endif %}">
+                  <div>
+                    <div class="category-header d-flex align-items-center mb-2">
+                      <i class="fa fa-signature text-success me-2"></i>
+                      <div>
+                        <div class="category-title fw-semibold">Digital Signature</div>
+                        <div class="category-description text-muted small">Customer signature capture</div>
+                      </div>
+                    </div>
+                    <div class="text-muted small">{% if order.signature_file %}Captured{% else %}Pending{% endif %}</div>
                   </div>
-                  <div class="category-description">
-                    Customer signature capture
+                  <div class="ms-3 d-flex flex-column align-items-end gap-2">
+                    {% if order.signature_file %}
+                      <a href="{{ order.signature_file.url }}" target="_blank" class="btn btn-outline-primary btn-sm rounded-circle" title="View signature" aria-label="View signature"><i class="fa fa-eye"></i></a>
+                    {% elif order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
+                      <button type="button" class="btn btn-success btn-sm rounded-circle" data-bs-toggle="modal" data-bs-target="#completeModal" title="Capture signature" aria-label="Capture signature"><i class="fa fa-pen"></i></button>
+                    {% endif %}
                   </div>
-                  {% if order.signature_file %}
-                  <div class="document-actions-stacked mt-2">
-                    <a href="{{ order.signature_file.url }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                      <i class="fa fa-eye me-1"></i>View
-                    </a>
-                  </div>
-                  {% elif order.status != 'completed' and order.status != 'cancelled' and order.type != 'inquiry' %}
-                  <button type="button" class="btn btn-sm btn-success w-100 mt-2" data-bs-toggle="modal" data-bs-target="#completeModal">
-                    <i class="fa fa-pen me-1"></i>Capture Signature
-                  </button>
-                  {% endif %}
                 </div>
               </div>
             </div>
           </div>
 
+          {% if order.completion_attachment or order.signature_file or order.attachments.all %}
           <!-- Unified Attachments Table -->
           <div class="table-responsive mb-4">
             <table class="table table-hover attachments-table">
@@ -773,6 +768,8 @@
               </tbody>
             </table>
           </div>
+
+          {% endif %}
 
           <!-- Signed Document Preview -->
           {% if order.signature_file and order.completion_attachment %}
