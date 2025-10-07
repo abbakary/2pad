@@ -15,6 +15,23 @@ class SignatureEmbedError(Exception):
     """Raised when a signature cannot be embedded into the provided PDF."""
 
 
+BLUE_PEN_RGB: Tuple[int, int, int] = (11, 87, 208)  # realistic ballpoint blue
+
+
+def _as_blue_pen(img: Image.Image) -> Image.Image:
+    """Return a copy of the RGBA image recolored to blue while preserving alpha.
+
+    Many signature captures are black strokes on transparent background. We
+    replace RGB with a solid blue and keep the original alpha for natural edges.
+    """
+    img = img.convert("RGBA")
+    r, g, b, a = img.split()
+    blue_layer = Image.new("RGBA", img.size, (*BLUE_PEN_RGB, 255))
+    out = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    out.paste(blue_layer, (0, 0), mask=a)
+    return out
+
+
 def _scale_dimensions(
     page_width: float,
     page_height: float,
@@ -67,6 +84,9 @@ def embed_signature_in_pdf(
         signature_image = signature_image.convert("RGBA")
     except Exception as exc:  # pragma: no cover - defensive for malformed images
         raise SignatureEmbedError("Could not decode the signature image.") from exc
+
+    # Ensure blue pen color
+    signature_image = _as_blue_pen(signature_image)
 
     last_page = reader.pages[-1]
     page_width = float(last_page.mediabox.width)
@@ -168,6 +188,9 @@ def embed_signature_in_image(
     except Exception as exc:
         raise SignatureEmbedError("Could not decode the signature image.") from exc
 
+    # Ensure blue pen color
+    sig_img = _as_blue_pen(sig_img)
+
     base_mode = base_img.mode
     base_format = (base_img.format or "").upper() or None
     base_img = base_img.convert("RGBA")
@@ -217,16 +240,19 @@ def _preset_positions(page_width: float, page_height: float, placement: Signatur
     """
     presets = {
         "invoice": {
-            "customer": (0.20, 0.14),
-            "staff": (0.72, 0.14),
+            # Customer left box, Staff right box
+            "customer": (0.18, 0.11),
+            "staff": (0.83, 0.11),
         },
         "job_card": {
-            "customer": (0.22, 0.12),
-            "staff": (0.76, 0.12),
+            # Job card footer areas tend to be slightly lower
+            "customer": (0.23, 0.10),
+            "staff": (0.82, 0.10),
         },
         "other": {
-            "customer": (0.68, 0.14),
-            "staff": (0.84, 0.14),
+            # Safe bottom-right defaults (stacking-like positions)
+            "customer": (0.70, 0.13),
+            "staff": (0.86, 0.13),
         },
     }
     key = placement if placement in presets else "other"
@@ -272,6 +298,10 @@ def embed_two_signatures_in_pdf(
         staff_img = Image.open(BytesIO(staff_signature_bytes)).convert("RGBA")
     except Exception as exc:
         raise SignatureEmbedError("Could not decode one of the signature images.") from exc
+
+    # Ensure blue pen color for both signatures
+    cust_img = _as_blue_pen(cust_img)
+    staff_img = _as_blue_pen(staff_img)
 
     last_page = reader.pages[-1]
     page_width = float(last_page.mediabox.width)
@@ -352,6 +382,10 @@ def embed_two_signatures_in_image(
         staff_img = Image.open(BytesIO(staff_signature_bytes)).convert("RGBA")
     except Exception as exc:
         raise SignatureEmbedError("Could not decode one of the signature images.") from exc
+
+    # Ensure blue pen color for both signatures
+    cust_img = _as_blue_pen(cust_img)
+    staff_img = _as_blue_pen(staff_img)
 
     base_mode = base_img.mode
     base_format = (base_img.format or "").upper() or None
