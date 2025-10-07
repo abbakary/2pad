@@ -615,6 +615,7 @@
             </div>
           </div>
 
+          {% if order.completion_attachment or order.signature_file or order.attachments.all %}
           <!-- Unified Attachments Table -->
           <div class="table-responsive mb-4">
             <table class="table table-hover attachments-table">
@@ -767,6 +768,8 @@
               </tbody>
             </table>
           </div>
+
+          {% endif %}
 
           <!-- Signed Document Preview -->
           {% if order.signature_file and order.completion_attachment %}
