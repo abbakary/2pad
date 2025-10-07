@@ -2683,7 +2683,8 @@ def complete_order(request: HttpRequest, pk: int):
                 except Exception:
                     pass
                 pdf_bytes = att.read()
-                signed_pdf_bytes = embed_signature_in_pdf(pdf_bytes, signature_bytes)
+                placement = _placement_for(att.name or '', requested_doc_type)
+                signed_pdf_bytes = embed_two_signatures_in_pdf(pdf_bytes, customer_signature_bytes, signature_bytes, placement=placement)
                 signed_name = build_signed_filename(att.name)
                 signed_attachment = ContentFile(signed_pdf_bytes, name=signed_name)
             except SignatureEmbedError as exc:
