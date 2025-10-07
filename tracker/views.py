@@ -2594,6 +2594,41 @@ def complete_order(request: HttpRequest, pk: int):
         messages.error(request, 'Please draw a signature to complete the order.')
         return redirect('tracker:order_detail', pk=o.id)
 
+    # Ensure customer has signed first
+    cust_att = o.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at').first()
+    if not cust_att:
+        messages.error(request, 'Customer must sign first before staff authorization.')
+        return redirect('tracker:order_detail', pk=o.id)
+
+    # Load customer signature bytes
+    try:
+        cust_att.file.open('rb')
+        customer_signature_bytes = cust_att.file.read()
+    except Exception:
+        customer_signature_bytes = b''
+    finally:
+        try:
+            cust_att.file.close()
+        except Exception:
+            pass
+
+    if not customer_signature_bytes:
+        messages.error(request, 'Could not load the customer signature. Please capture it again.')
+        return redirect('tracker:order_detail', pk=o.id)
+
+    # Get placement from UI (invoice/job_card/other/auto)
+    requested_doc_type = (request.POST.get('doc_type') or 'auto').strip().lower()
+
+    def _placement_for(name: str, override: str) -> str:
+        if override in ('invoice','job_card','other'):
+            return override
+        n = (name or '').lower()
+        if 'invoice' in n:
+            return 'invoice'
+        if 'job card' in n or 'jobcard' in n or 'job_card' in n:
+            return 'job_card'
+        return 'other'
+
     # Validate completion attachment if present and embed signature when appropriate
     signed_attachment = None
     if att:
