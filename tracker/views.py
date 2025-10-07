@@ -32,6 +32,8 @@ from .utils.pdf_signature import (
     build_signed_filename,
     embed_signature_in_image,
     build_signed_name,
+    embed_two_signatures_in_pdf,
+    embed_two_signatures_in_image,
 )
 from datetime import datetime, timedelta
 
