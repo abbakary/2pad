@@ -18,6 +18,7 @@ from django.core.files.base import ContentFile
 import base64
 import json
 import time
+import hashlib
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth.models import User, Group
 from django.views.decorators.http import require_http_methods
@@ -32,6 +33,8 @@ from .utils.pdf_signature import (
     build_signed_filename,
     embed_signature_in_image,
     build_signed_name,
+    embed_two_signatures_in_pdf,
+    embed_two_signatures_in_image,
 )
 from datetime import datetime, timedelta
 
@@ -2591,6 +2594,63 @@ def complete_order(request: HttpRequest, pk: int):
         messages.error(request, 'Please draw a signature to complete the order.')
         return redirect('tracker:order_detail', pk=o.id)
 
+    # Ensure customer has signed first
+    cust_att = o.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at').first()
+    if not cust_att:
+        messages.error(request, 'Customer must sign first before staff authorization.')
+        return redirect('tracker:order_detail', pk=o.id)
+
+    # Load customer signature bytes
+    try:
+        cust_att.file.open('rb')
+        customer_signature_bytes = cust_att.file.read()
+    except Exception:
+        customer_signature_bytes = b''
+    finally:
+        try:
+            cust_att.file.close()
+        except Exception:
+            pass
+
+    if not customer_signature_bytes:
+        messages.error(request, 'Could not load the customer signature. Please capture it again.')
+        return redirect('tracker:order_detail', pk=o.id)
+
+    # Get placement from UI (invoice/job_card/other/auto)
+    requested_doc_type = (request.POST.get('doc_type') or 'auto').strip().lower()
+
+    def _placement_for(name: str, override: str) -> str:
+        if override in ('invoice','job_card','other'):
+            return override
+        n = (name or '').lower()
+        if 'invoice' in n:
+            return 'invoice'
+        if 'job card' in n or 'jobcard' in n or 'job_card' in n:
+            return 'job_card'
+        return 'other'
+
+    # Security: ensure staff and customer signatures are not identical
+    try:
+        staff_sig_bytes_for_hash = signature_bytes
+        if staff_sig_bytes_for_hash is None and sig:
+            try:
+                sig.seek(0)
+                staff_sig_bytes_for_hash = sig.read()
+            except Exception:
+                staff_sig_bytes_for_hash = None
+            finally:
+                try:
+                    sig.seek(0)
+                except Exception:
+                    pass
+        if staff_sig_bytes_for_hash:
+            if hashlib.sha256(staff_sig_bytes_for_hash).hexdigest() == hashlib.sha256(customer_signature_bytes).hexdigest():
+                messages.error(request, 'Customer and staff signatures must be different individuals.')
+                return redirect('tracker:order_detail', pk=o.id)
+    except Exception:
+        # If hashing fails, continue but embedding will still proceed
+        pass
+
     # Validate completion attachment if present and embed signature when appropriate
     signed_attachment = None
     if att:
@@ -2623,7 +2683,8 @@ def complete_order(request: HttpRequest, pk: int):
                 except Exception:
                     pass
                 pdf_bytes = att.read()
-                signed_pdf_bytes = embed_signature_in_pdf(pdf_bytes, signature_bytes)
+                placement = _placement_for(att.name or '', requested_doc_type)
+                signed_pdf_bytes = embed_two_signatures_in_pdf(pdf_bytes, customer_signature_bytes, signature_bytes, placement=placement)
                 signed_name = build_signed_filename(att.name)
                 signed_attachment = ContentFile(signed_pdf_bytes, name=signed_name)
             except SignatureEmbedError as exc:
@@ -2654,7 +2715,8 @@ def complete_order(request: HttpRequest, pk: int):
                 except Exception:
                     pass
                 img_bytes = att.read()
-                signed_img_bytes = embed_signature_in_image(img_bytes, signature_bytes)
+                placement = _placement_for(att.name or '', requested_doc_type)
+                signed_img_bytes = embed_two_signatures_in_image(img_bytes, customer_signature_bytes, signature_bytes, placement=placement)
                 signed_name = build_signed_name(att.name)
                 signed_attachment = ContentFile(signed_img_bytes, name=signed_name)
             except SignatureEmbedError as exc:
@@ -2735,11 +2797,12 @@ def complete_order(request: HttpRequest, pk: int):
                     except Exception:
                         pass
                 try:
+                    placement = _placement_for(name or '', requested_doc_type)
                     if lower.endswith('.pdf'):
-                        out_bytes = embed_signature_in_pdf(src_bytes, sig_bytes_for_embed)
+                        out_bytes = embed_two_signatures_in_pdf(src_bytes, customer_signature_bytes, sig_bytes_for_embed, placement=placement)
                         out_name = build_signed_filename(name)
                     elif any(lower.endswith(ext) for ext in image_exts):
-                        out_bytes = embed_signature_in_image(src_bytes, sig_bytes_for_embed)
+                        out_bytes = embed_two_signatures_in_image(src_bytes, customer_signature_bytes, sig_bytes_for_embed, placement=placement)
                         out_name = build_signed_name(name)
                     else:
                         continue
@@ -2767,6 +2830,73 @@ def complete_order(request: HttpRequest, pk: int):
         pass
     messages.success(request, 'Order marked as completed.')
     return redirect('tracker:order_detail', pk=o.id)
+
+
+@login_required
+@require_http_methods(["POST"])
+def capture_customer_signature(request: HttpRequest, pk: int):
+    """Capture and store the customer's signature as an attachment; does not complete the order."""
+    orders_qs = scope_queryset(Order.objects.all(), request.user, request)
+    order = get_object_or_404(orders_qs, pk=pk)
+
+    signature_payload = request.POST.get('signature_data') or ''
+    signer_name = (request.POST.get('signer_name') or '').strip()
+
+    if not signature_payload:
+        return JsonResponse({'success': False, 'error': 'Customer signature is required.'}, status=400)
+
+    MAX_SIGNATURE_BYTES = 2 * 1024 * 1024  # 2 MB
+
+    def _decode_signature(payload: str) -> bytes:
+        if ';base64,' in payload:
+            payload = payload.split(';base64,', 1)[1]
+        payload = payload.strip()
+        if not payload:
+            raise ValueError('Signature payload is empty.')
+        try:
+            return base64.b64decode(payload)
+        except Exception as exc:
+            raise ValueError('Signature payload is not valid base64.') from exc
+
+    try:
+        signature_bytes = _decode_signature(signature_payload)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+    if len(signature_bytes) > MAX_SIGNATURE_BYTES:
+        return JsonResponse({'success': False, 'error': 'Signature image is too large (max 2MB).'}, status=400)
+
+    # Remove older customer signature attachments to avoid duplicates
+    try:
+        prior = order.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at')
+        if prior.exists():
+            # keep the most recent one, remove others
+            for att in prior[1:]:
+                att.file.delete(save=False)
+                att.delete()
+    except Exception:
+        pass
+
+    fname = f"customer_signature_{order.id}_{int(time.time())}.png"
+    OrderAttachment.objects.create(
+        order=order,
+        file=ContentFile(signature_bytes, name=fname),
+        uploaded_by=request.user,
+        title=(f"Customer Signature - {signer_name}" if signer_name else "Customer Signature"),
+    )
+
+    now = timezone.now()
+    if not order.started_at:
+        order.started_at = now
+        order.status = 'in_progress'
+        order.save(update_fields=['started_at', 'status'])
+
+    try:
+        add_audit_log(request.user, 'customer_signed', f"Customer signature captured for order {order.order_number}")
+    except Exception:
+        pass
+
+    return JsonResponse({'success': True, 'message': 'Customer signature captured.'})
 
 
 @login_required
@@ -2917,13 +3047,39 @@ def sign_existing_document(request: HttpRequest, pk: int):
     
     # Determine file type and process accordingly
     file_extension = (attachment.file.name or '').lower().split('.')[-1] if '.' in (attachment.file.name or '') else ''
-    
+
+    # Try to load prior customer signature for dual-signing
+    customer_signature_bytes = None
+    try:
+        cust_att = order.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at').first()
+        if cust_att:
+            cust_att.file.open('rb')
+            customer_signature_bytes = cust_att.file.read()
+            cust_att.file.close()
+    except Exception:
+        customer_signature_bytes = None
+
+    # Placement heuristic
+    def _placement_for(name: str) -> str:
+        n = (name or '').lower()
+        if 'invoice' in n:
+            return 'invoice'
+        if 'job card' in n or 'jobcard' in n or 'job_card' in n:
+            return 'job_card'
+        return 'other'
+
     try:
         if file_extension == 'pdf':
-            signed_bytes = embed_signature_in_pdf(file_bytes, signature_bytes)
+            if customer_signature_bytes:
+                signed_bytes = embed_two_signatures_in_pdf(file_bytes, customer_signature_bytes, signature_bytes, placement=_placement_for(attachment.file.name or file_name))
+            else:
+                signed_bytes = embed_signature_in_pdf(file_bytes, signature_bytes)
             signed_name = build_signed_filename(attachment.file.name or file_name)
         elif file_extension in ['jpg', 'jpeg', 'png', 'gif', 'webp']:
-            signed_bytes = embed_signature_in_image(file_bytes, signature_bytes)
+            if customer_signature_bytes:
+                signed_bytes = embed_two_signatures_in_image(file_bytes, customer_signature_bytes, signature_bytes, placement=_placement_for(attachment.file.name or file_name))
+            else:
+                signed_bytes = embed_signature_in_image(file_bytes, signature_bytes)
             signed_name = build_signed_name(attachment.file.name or file_name)
         else:
             return JsonResponse({'success': False, 'error': 'Only PDF and image files can be signed.'}, status=400)

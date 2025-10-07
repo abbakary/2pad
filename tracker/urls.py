@@ -47,6 +47,7 @@ urlpatterns = [
     path("orders/<int:pk>/attachments/add/", views.add_order_attachments, name="add_order_attachments"),
     path("orders/<int:pk>/sign-document/", views.sign_order_document, name="order_sign_document"),
     path("orders/<int:pk>/sign-existing-document/", views.sign_existing_document, name="sign_existing_document"),
+    path("orders/<int:pk>/customer-signature/", views.capture_customer_signature, name="capture_customer_signature"),
     path("attachments/<int:att_id>/delete/", views.delete_order_attachment, name="delete_order_attachment"),
     path("api/orders/<int:pk>/status/", views.api_order_status, name="api_order_status"),
     path("api/orders/statuses/", views.api_orders_statuses, name="api_orders_statuses"),

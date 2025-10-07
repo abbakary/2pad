@@ -1007,6 +1007,17 @@
             <div class="col-md-7">
               <label class="form-label fw-medium"><i class="fa fa-paperclip me-1"></i>Optional Completion Document</label>
               <input type="file" name="completion_attachment" class="form-control" id="attachmentInput" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt">
+              <div class="row g-2 mt-2">
+                <div class="col-md-6">
+                  <label class="form-label small text-muted">Placement preset</label>
+                  <select class="form-select form-select-sm" name="doc_type">
+                    <option value="auto" selected>Auto detect</option>
+                    <option value="invoice">Invoice</option>
+                    <option value="job_card">Job Card</option>
+                    <option value="other">Other / Bottom-right</option>
+                  </select>
+                </div>
+              </div>
               <small class="text-muted d-block mt-1">Use this if a specific document needs the signature overlay. Otherwise, sign on the blank surface.</small>
               <small class="text-muted d-block mt-2">Need additional files? Use the Add Attachments button before completing the signature.</small>
               <div class="mt-3">
@@ -1019,8 +1030,8 @@
                   <button type="button" class="btn btn-success btn-sm" id="signAndCompleteBtn" style="display: none;"><i class="fa fa-check me-1"></i>Complete Order</button>
                 </div>
                 <div class="alert alert-info mt-3 mb-2">
-                  <i class="fa fa-pen me-1"></i>
-                  Draw the customer's signature using a mouse, touch, or compatible USB pad. Saving the signature completes the order and records the time.
+                  <i class="fa fa-shield-check me-1"></i>
+                  Staff authorization signature. Customer must sign first.
                 </div>
                 <div class="d-flex align-items-center gap-2">
                   <button type="button" class="btn btn-outline-secondary btn-sm" id="connectUsbPadBtn">
@@ -1041,6 +1052,34 @@
             </div>
           </div>
         </form>
+      </div>
+
+      <!-- Customer Signature Modal -->
+      <div class="modal fade" id="customerSignModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+              <h5 class="modal-title"><i class="fa fa-user-pen me-2"></i>Customer Signature</h5>
+              <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <div class="mb-2">
+                <label class="form-label fw-medium">Customer Name (optional)</label>
+                <input type="text" class="form-control" id="custSignerName" placeholder="Enter customer name">
+              </div>
+              <div class="border rounded position-relative bg-light" style="height:300px;">
+                <canvas id="custSignaturePad" class="w-100 h-100" style="cursor: crosshair; display:block;"></canvas>
+              </div>
+              <div class="d-flex gap-2 mt-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="custClearBtn"><i class="fa fa-eraser me-1"></i>Clear</button>
+                <button type="button" class="btn btn-primary btn-sm" id="custSaveBtn"><i class="fa fa-check me-1"></i>Save Customer Signature</button>
+              </div>
+              <div class="alert alert-info mt-3 mb-0">
+                <small><i class="fa fa-info-circle me-1"></i>Customer must sign first. Staff will authorize next.</small>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
@@ -2760,6 +2799,45 @@
       initializeFormToggles();
       initializeSignaturePad();
       initializeExistingDocSigning();
+
+      // Simple customer signature capture
+      (function initCustomerPad(){
+        const modalEl = document.getElementById('customerSignModal');
+        if (!modalEl) return;
+        modalEl.addEventListener('shown.bs.modal', function(){
+          const canvas = document.getElementById('custSignaturePad');
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          const scale = window.devicePixelRatio || 1;
+          function resize(){
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = (rect.width || 500) * scale;
+            canvas.height = (rect.height || 300) * scale;
+            ctx.setTransform(scale, 0, 0, scale, 0, 0);
+            ctx.lineWidth = 2.5; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#000';
+          }
+          resize();
+          let drawing=false; let lastX=0, lastY=0;
+          function getPos(e){ const r=canvas.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return { x:(p.clientX-r.left)/ (1/scale), y:(p.clientY-r.top)/ (1/scale) }; }
+          function start(e){ e.preventDefault(); drawing=true; const p=getPos(e); lastX=p.x; lastY=p.y; ctx.beginPath(); ctx.moveTo(p.x,p.y); }
+          function move(e){ if(!drawing) return; e.preventDefault(); const p=getPos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); lastX=p.x; lastY=p.y; }
+          function end(){ drawing=false; }
+          canvas.onmousedown = start; canvas.onmousemove = move; canvas.onmouseup = end; canvas.onmouseout = end;
+          canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end, {passive:false});
+          document.getElementById('custClearBtn')?.addEventListener('click', function(){ ctx.clearRect(0,0,canvas.width,canvas.height); });
+          document.getElementById('custSaveBtn')?.addEventListener('click', async function(){
+            try{
+              const dataUrl = canvas.toDataURL('image/png', 0.9);
+              const signer = document.getElementById('custSignerName')?.value || '';
+              const res = await fetch('{% url "tracker:capture_customer_signature" pk=order.id %}', { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: new URLSearchParams({ signature_data: dataUrl, signer_name: signer }) });
+              const data = await res.json().catch(()=>({success:false}));
+              if (!res.ok || !data.success){ alert(data.error || 'Failed to save'); return; }
+              if (window.bootstrap){ const inst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl); inst.hide(); }
+            }catch(err){ alert('Could not save signature'); }
+          });
+          window.addEventListener('resize', resize);
+        });
+      })();
     } else {
       console.log('Order is completed or cancelled - skipping modal initialization');
     }
