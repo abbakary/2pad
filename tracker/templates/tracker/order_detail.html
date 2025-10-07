@@ -2760,6 +2760,45 @@
       initializeFormToggles();
       initializeSignaturePad();
       initializeExistingDocSigning();
+
+      // Simple customer signature capture
+      (function initCustomerPad(){
+        const modalEl = document.getElementById('customerSignModal');
+        if (!modalEl) return;
+        modalEl.addEventListener('shown.bs.modal', function(){
+          const canvas = document.getElementById('custSignaturePad');
+          if (!canvas) return;
+          const ctx = canvas.getContext('2d');
+          const scale = window.devicePixelRatio || 1;
+          function resize(){
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = (rect.width || 500) * scale;
+            canvas.height = (rect.height || 300) * scale;
+            ctx.setTransform(scale, 0, 0, scale, 0, 0);
+            ctx.lineWidth = 2.5; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle='#000';
+          }
+          resize();
+          let drawing=false; let lastX=0, lastY=0;
+          function getPos(e){ const r=canvas.getBoundingClientRect(); const p=e.touches?e.touches[0]:e; return { x:(p.clientX-r.left)/ (1/scale), y:(p.clientY-r.top)/ (1/scale) }; }
+          function start(e){ e.preventDefault(); drawing=true; const p=getPos(e); lastX=p.x; lastY=p.y; ctx.beginPath(); ctx.moveTo(p.x,p.y); }
+          function move(e){ if(!drawing) return; e.preventDefault(); const p=getPos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); lastX=p.x; lastY=p.y; }
+          function end(){ drawing=false; }
+          canvas.onmousedown = start; canvas.onmousemove = move; canvas.onmouseup = end; canvas.onmouseout = end;
+          canvas.addEventListener('touchstart', start, {passive:false}); canvas.addEventListener('touchmove', move, {passive:false}); canvas.addEventListener('touchend', end, {passive:false});
+          document.getElementById('custClearBtn')?.addEventListener('click', function(){ ctx.clearRect(0,0,canvas.width,canvas.height); });
+          document.getElementById('custSaveBtn')?.addEventListener('click', async function(){
+            try{
+              const dataUrl = canvas.toDataURL('image/png', 0.9);
+              const signer = document.getElementById('custSignerName')?.value || '';
+              const res = await fetch('{% url "tracker:capture_customer_signature" pk=order.id %}', { method: 'POST', headers: { 'X-CSRFToken': '{{ csrf_token }}' }, body: new URLSearchParams({ signature_data: dataUrl, signer_name: signer }) });
+              const data = await res.json().catch(()=>({success:false}));
+              if (!res.ok || !data.success){ alert(data.error || 'Failed to save'); return; }
+              if (window.bootstrap){ const inst = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl); inst.hide(); }
+            }catch(err){ alert('Could not save signature'); }
+          });
+          window.addEventListener('resize', resize);
+        });
+      })();
     } else {
       console.log('Order is completed or cancelled - skipping modal initialization');
     }
