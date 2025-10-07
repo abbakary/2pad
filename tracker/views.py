@@ -2773,6 +2773,73 @@ def complete_order(request: HttpRequest, pk: int):
 
 @login_required
 @require_http_methods(["POST"])
+def capture_customer_signature(request: HttpRequest, pk: int):
+    """Capture and store the customer's signature as an attachment; does not complete the order."""
+    orders_qs = scope_queryset(Order.objects.all(), request.user, request)
+    order = get_object_or_404(orders_qs, pk=pk)
+
+    signature_payload = request.POST.get('signature_data') or ''
+    signer_name = (request.POST.get('signer_name') or '').strip()
+
+    if not signature_payload:
+        return JsonResponse({'success': False, 'error': 'Customer signature is required.'}, status=400)
+
+    MAX_SIGNATURE_BYTES = 2 * 1024 * 1024  # 2 MB
+
+    def _decode_signature(payload: str) -> bytes:
+        if ';base64,' in payload:
+            payload = payload.split(';base64,', 1)[1]
+        payload = payload.strip()
+        if not payload:
+            raise ValueError('Signature payload is empty.')
+        try:
+            return base64.b64decode(payload)
+        except Exception as exc:
+            raise ValueError('Signature payload is not valid base64.') from exc
+
+    try:
+        signature_bytes = _decode_signature(signature_payload)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+
+    if len(signature_bytes) > MAX_SIGNATURE_BYTES:
+        return JsonResponse({'success': False, 'error': 'Signature image is too large (max 2MB).'}, status=400)
+
+    # Remove older customer signature attachments to avoid duplicates
+    try:
+        prior = order.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at')
+        if prior.exists():
+            # keep the most recent one, remove others
+            for att in prior[1:]:
+                att.file.delete(save=False)
+                att.delete()
+    except Exception:
+        pass
+
+    fname = f"customer_signature_{order.id}_{int(time.time())}.png"
+    OrderAttachment.objects.create(
+        order=order,
+        file=ContentFile(signature_bytes, name=fname),
+        uploaded_by=request.user,
+        title=(f"Customer Signature - {signer_name}" if signer_name else "Customer Signature"),
+    )
+
+    now = timezone.now()
+    if not order.started_at:
+        order.started_at = now
+        order.status = 'in_progress'
+        order.save(update_fields=['started_at', 'status'])
+
+    try:
+        add_audit_log(request.user, 'customer_signed', f"Customer signature captured for order {order.order_number}")
+    except Exception:
+        pass
+
+    return JsonResponse({'success': True, 'message': 'Customer signature captured.'})
+
+
+@login_required
+@require_http_methods(["POST"])
 def sign_order_document(request: HttpRequest, pk: int):
     """Generate a signed PDF by embedding the provided signature into the final page."""
     orders_qs = scope_queryset(Order.objects.all(), request.user, request)
