@@ -3047,13 +3047,39 @@ def sign_existing_document(request: HttpRequest, pk: int):
     
     # Determine file type and process accordingly
     file_extension = (attachment.file.name or '').lower().split('.')[-1] if '.' in (attachment.file.name or '') else ''
-    
+
+    # Try to load prior customer signature for dual-signing
+    customer_signature_bytes = None
+    try:
+        cust_att = order.attachments.filter(title__icontains='Customer Signature').order_by('-uploaded_at').first()
+        if cust_att:
+            cust_att.file.open('rb')
+            customer_signature_bytes = cust_att.file.read()
+            cust_att.file.close()
+    except Exception:
+        customer_signature_bytes = None
+
+    # Placement heuristic
+    def _placement_for(name: str) -> str:
+        n = (name or '').lower()
+        if 'invoice' in n:
+            return 'invoice'
+        if 'job card' in n or 'jobcard' in n or 'job_card' in n:
+            return 'job_card'
+        return 'other'
+
     try:
         if file_extension == 'pdf':
-            signed_bytes = embed_signature_in_pdf(file_bytes, signature_bytes)
+            if customer_signature_bytes:
+                signed_bytes = embed_two_signatures_in_pdf(file_bytes, customer_signature_bytes, signature_bytes, placement=_placement_for(attachment.file.name or file_name))
+            else:
+                signed_bytes = embed_signature_in_pdf(file_bytes, signature_bytes)
             signed_name = build_signed_filename(attachment.file.name or file_name)
         elif file_extension in ['jpg', 'jpeg', 'png', 'gif', 'webp']:
-            signed_bytes = embed_signature_in_image(file_bytes, signature_bytes)
+            if customer_signature_bytes:
+                signed_bytes = embed_two_signatures_in_image(file_bytes, customer_signature_bytes, signature_bytes, placement=_placement_for(attachment.file.name or file_name))
+            else:
+                signed_bytes = embed_signature_in_image(file_bytes, signature_bytes)
             signed_name = build_signed_name(attachment.file.name or file_name)
         else:
             return JsonResponse({'success': False, 'error': 'Only PDF and image files can be signed.'}, status=400)
