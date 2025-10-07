@@ -2797,11 +2797,12 @@ def complete_order(request: HttpRequest, pk: int):
                     except Exception:
                         pass
                 try:
+                    placement = _placement_for(name or '', requested_doc_type)
                     if lower.endswith('.pdf'):
-                        out_bytes = embed_signature_in_pdf(src_bytes, sig_bytes_for_embed)
+                        out_bytes = embed_two_signatures_in_pdf(src_bytes, customer_signature_bytes, sig_bytes_for_embed, placement=placement)
                         out_name = build_signed_filename(name)
                     elif any(lower.endswith(ext) for ext in image_exts):
-                        out_bytes = embed_signature_in_image(src_bytes, sig_bytes_for_embed)
+                        out_bytes = embed_two_signatures_in_image(src_bytes, customer_signature_bytes, sig_bytes_for_embed, placement=placement)
                         out_name = build_signed_name(name)
                     else:
                         continue
